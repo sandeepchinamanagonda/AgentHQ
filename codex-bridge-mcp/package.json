@@ -1,0 +1,20 @@
+{
+  "name": "codex-bridge-mcp",
+  "version": "1.1.0",
+  "description": "MCP server exposing Codex CLI (codex exec) as structured tools for design review and implementation.",
+  "type": "module",
+  "main": "src/index.js",
+  "bin": {
+    "codex-bridge-mcp": "src/index.js"
+  },
+  "scripts": {
+    "start": "node src/index.js"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.30.0",
+    "zod": "^4.4.3"
+  }
+}
