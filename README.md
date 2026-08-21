@@ -76,6 +76,41 @@ claude mcp add codex-bridge \
 
 (Adjust the path if you used a custom `--name`.)
 
+## Working on multiple projects at once
+
+You don't need a separate bridge server per project — one `codex-bridge-mcp`
+install (from `./setup.sh`) serves every project you register with it. What
+you do need is **one `claude mcp add` registration per project** (see above)
+and **one terminal tab per project** while you work.
+
+Say you have three projects open side by side:
+
+```bash
+# Tab 1
+cd ~/code/project-a && claude
+
+# Tab 2
+cd ~/code/project-b && claude
+
+# Tab 3
+cd ~/code/project-c && claude
+```
+
+Each tab starts its own independent Claude Code session with its own
+`codex-bridge` connection, scoped to that project's `CODEX_BRIDGE_REPO_DIR`.
+There's no shared state between tabs:
+
+- All three can run `codex_implement` **at the same time** — they're
+  separate processes, so there's no queueing or locking between them.
+- Tab 1's Codex calls only ever touch project-a's files. It has no visibility
+  into project-b or project-c, and vice versa.
+- If you haven't registered a project yet, `/mcp` inside that tab won't show
+  `codex-bridge` as connected — run the `claude mcp add` command above from
+  inside that project first, then relaunch `claude`.
+
+So the model is: **one registration per project (one-time), one terminal tab
+per project while you work.** Nothing to coordinate between them beyond that.
+
 ## Windows
 
 This script is bash-based (macOS/Linux). Windows users should install
