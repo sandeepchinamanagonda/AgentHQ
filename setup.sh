@@ -4,17 +4,22 @@
 # Claude + Codex orchestration workflow on a fresh machine.
 #
 # What this does, in order:
-#   1. Detects OS/architecture, checks Node.js.
-#   2. Creates the base folder on Desktop (default: AgentHQ).
-#   3. Installs Codex CLI (npm first, verified; falls back to OpenAI's
+#   1. Checks OS/architecture.
+#   2. Installs git automatically if missing.
+#   3. Installs Node.js 18+ automatically via nvm if missing (no Homebrew,
+#      no sudo required for this step).
+#   4. Creates the base folder on Desktop (default: AgentHQ).
+#   5. Installs Codex CLI (npm first, verified; falls back to OpenAI's
 #      official installer if npm silently produces a broken binary —
 #      common on corporate/proxied npm registries).
-#   4. Prompts for `codex login` if not already authenticated.
-#   5. Installs Claude Code the same way (npm, verified, fallback installer).
-#   6. Copies the codex-bridge-mcp server into the base folder and installs
-#      its dependencies.
-#   7. Registers codex-bridge with Claude Code for a target project repo.
-#   8. Runs a live smoke test end to end.
+#   6. Prompts for `codex login` if not already authenticated.
+#   7. Installs Claude Code the same way (npm, verified, fallback installer).
+#   8. Copies the codex-bridge-mcp server into the base folder and installs
+#      its dependencies, then registers it with Claude Code for a target repo.
+#   9. Runs a live smoke test end to end.
+#
+# The only manual steps are two browser logins: `codex login`, and Claude
+# Code's own first-launch login (`claude`, after this script finishes).
 #
 # Safe to re-run — every step checks current state first and skips what's
 # already done. Works on macOS and Linux. Windows users: run this inside WSL.
@@ -68,7 +73,7 @@ ARCH="$(uname -m)"
 echo "  Architecture: $ARCH"
 
 # ---------------------------------------------------------------------------
-# 0.5 git check — auto-install if missing, no manual steps needed
+# 1. git check — auto-install if missing, no manual steps needed
 # ---------------------------------------------------------------------------
 step "1/9  Checking git"
 
@@ -92,9 +97,19 @@ else
     # Fallback: the interactive popup, in case the silent path above didn't work.
     if ! command -v git >/dev/null 2>&1; then
       xcode-select --install 2>/dev/null || true
+      echo "  A system dialog should have opened — click 'Install' there to continue."
       echo "  Waiting for Command Line Tools install to finish (this can take a few minutes)..."
+      WAIT_SECONDS=0
+      MAX_WAIT_SECONDS=600  # 10 minutes
       until command -v git >/dev/null 2>&1; do
         sleep 5
+        WAIT_SECONDS=$((WAIT_SECONDS + 5))
+        if (( WAIT_SECONDS % 30 == 0 )); then
+          echo "  Still waiting (${WAIT_SECONDS}s so far) — click 'Install' in the popup if you haven't yet."
+        fi
+        if (( WAIT_SECONDS >= MAX_WAIT_SECONDS )); then
+          fail "Timed out waiting for Command Line Tools install after 10 minutes. Finish the install manually (or run 'xcode-select --install'), then re-run this script."
+        fi
       done
     fi
   elif [[ "$OS" == "Linux" ]]; then
@@ -113,7 +128,7 @@ else
 fi
 
 # ---------------------------------------------------------------------------
-# 1. Node.js check — auto-install via nvm if missing, no manual steps needed
+# 2. Node.js check — auto-install via nvm if missing, no manual steps needed
 # ---------------------------------------------------------------------------
 step "2/9  Checking Node.js"
 
@@ -135,11 +150,21 @@ else
     curl -o- https://raw.githubusercontent.com/nvm-sh/nvm/v0.40.1/install.sh | bash \
       || fail "nvm install failed. Check your network connection and re-run."
   fi
+
+  # nvm.sh is not written for bash strict mode (it references some variables
+  # that may be unset, which triggers 'set -u' to abort the whole script).
+  # Disable -e/-u only for the duration of sourcing + using nvm, then restore.
+  set +eu
   # shellcheck disable=SC1091
   \. "$NVM_DIR/nvm.sh"
+  nvm install 22
+  NVM_INSTALL_STATUS=$?
+  nvm use 22
+  NVM_USE_STATUS=$?
+  set -eu
 
-  nvm install 22 || fail "Node install via nvm failed."
-  nvm use 22 || fail "Could not switch to the installed Node version."
+  [[ "$NVM_INSTALL_STATUS" -eq 0 ]] || fail "Node install via nvm failed."
+  [[ "$NVM_USE_STATUS" -eq 0 ]] || fail "Could not switch to the installed Node version."
 
   node_works || fail "Node.js still not usable after nvm install. Open a new terminal and run 'node --version' to debug."
   ok "Node.js $(node --version) installed via nvm"
@@ -147,7 +172,7 @@ else
 fi
 
 # ---------------------------------------------------------------------------
-# 2. Base folder on Desktop
+# 3. Base folder on Desktop
 # ---------------------------------------------------------------------------
 step "3/9  Setting up base folder"
 
@@ -156,7 +181,7 @@ mkdir -p "$BASE_DIR"
 ok "Base folder: $BASE_DIR"
 
 # ---------------------------------------------------------------------------
-# 3. Codex CLI install (npm, verified; fallback to official installer)
+# 4. Codex CLI install (npm, verified; fallback to official installer)
 # ---------------------------------------------------------------------------
 step "4/9  Installing Codex CLI"
 
@@ -193,7 +218,7 @@ else
 fi
 
 # ---------------------------------------------------------------------------
-# 4. Codex authentication
+# 5. Codex authentication
 # ---------------------------------------------------------------------------
 step "5/9  Checking Codex authentication"
 
@@ -214,7 +239,7 @@ else
 fi
 
 # ---------------------------------------------------------------------------
-# 5. Claude Code install (npm, verified; fallback to official installer)
+# 6. Claude Code install (npm, verified; fallback to official installer)
 # ---------------------------------------------------------------------------
 step "6/9  Installing Claude Code"
 
@@ -251,7 +276,7 @@ else
 fi
 
 # ---------------------------------------------------------------------------
-# 6. Copy codex-bridge-mcp into base folder, install deps
+# 7. Copy codex-bridge-mcp into base folder, install deps
 # ---------------------------------------------------------------------------
 step "7/9  Setting up codex-bridge-mcp server"
 
@@ -270,7 +295,7 @@ node --check src/index.js || fail "src/index.js failed syntax check."
 ok "Dependencies installed and server code verified"
 
 # ---------------------------------------------------------------------------
-# 7. Register with Claude Code for a target repo
+# 8. Register with Claude Code for a target repo
 # ---------------------------------------------------------------------------
 step "8/9  Registering with Claude Code"
 
@@ -319,7 +344,7 @@ else
 fi
 
 # ---------------------------------------------------------------------------
-# 8. Smoke test
+# 9. Smoke test
 # ---------------------------------------------------------------------------
 step "9/9  Smoke test"
 
